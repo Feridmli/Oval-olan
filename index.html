@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bear Hustle Mint 🦧</title>
+
+<!-- Ethers.js -->
+<script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+
+<style>
+  /* Ümumi body */
+  body {
+    background: #0c0c0c;
+    color: white;
+    font-family: "Arial", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    margin: 0;
+  }
+
+  /* Başlıq */
+  h1 { 
+    font-size: 30px; 
+    margin-bottom: 20px; 
+    text-align: center; 
+  }
+
+  /* Bütün düymələr */
+  button {
+    background: #ffb300;
+    color: black;
+    font-weight: bold;
+    border: none;
+    padding: 12px 30px;
+    border-radius: 20px;  /* oval kənar */
+    cursor: pointer;
+    margin: 6px;
+    transition: 0.3s;
+  }
+  button:hover { background: #ffd54f; }
+
+  /* Input */
+  input {
+    width: 80px;
+    text-align: center;
+    padding: 10px;
+    margin: 10px;
+    border-radius: 15px;
+    border: none;
+    font-size: 16px;
+    outline: none;
+  }
+
+  /* Wallet Box */
+  #walletBox {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #1a1a1a;
+    padding: 14px 20px;
+    border-radius: 20px;
+    border: 2px solid #ffb300;
+    margin-bottom: 12px;
+    gap: 12px;
+    min-width: 360px;
+    flex-wrap: wrap;
+    box-shadow: 0 6px 18px rgba(255, 179, 0, 0.2);
+  }
+  #walletAddress { font-family: monospace; color: #ffd54f; font-size: 14px; }
+  #walletBalance { background: #ffb300; color: black; font-weight: bold; padding: 5px 12px; border-radius: 15px; font-size: 14px; }
+
+  /* Mint panel */
+  #mintSection {
+    display: none;
+    background: #1a1a1a;
+    padding: 25px 35px;
+    border-radius: 25px;
+    border: 2px solid #ffb300;
+    box-shadow: 0 10px 30px rgba(255, 179, 0, 0.25);
+    min-width: 400px;
+    text-align: center;
+  }
+
+  /* Mint məlumatları */
+  #mintedInfo { font-size: 16px; margin-top: 12px; text-align: center; }
+  #totalMint { color: #ffb300; }
+  #walletMint { color: #4caf50; }
+
+  /* Status mesajı */
+  #status { margin-top: 15px; font-size: 15px; color: #ccc; text-align: center; max-width: 320px; line-height: 1.4em; }
+
+  /* Progress bar container */
+  .progress-container {
+    width: 100%;
+    max-width: 360px;
+    height: 14px;
+    background: #333;
+    border-radius: 20px;
+    margin: 20px auto 0 auto;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #ffb300, #ffd54f);
+    width: 0%;
+    border-radius: 20px;
+    transition: width 0.6s ease-in-out;
+  }
+</style>
+</head>
+<body>
+
+<h1>Bear Hustle Mint 🧸</h1>
+
+<div id="walletButtons">
+  <button id="connectMetaMask">🔗 Cüzdanı qoş </button>
+</div>
+
+<div id="mintSection">
+  <div id="walletBox">
+    <span id="walletAddress"></span>
+    <span id="walletBalance"></span>
+  </div>
+
+  <input type="number" id="mintAmount" min="1" value="1" />
+  <button id="mintButton">Mint NFT</button>
+  <button id="disconnectButton">Cüzdanı ayır</button>
+
+  <p id="mintedInfo">
+    <span id="totalMint">Toplam mint: 0 / 0</span> |
+    <span id="walletMint">Cüzdan Mint: 0 / 20</span>
+  </p>
+
+  <div class="progress-container">
+    <div class="progress-bar" id="progressBar"></div>
+  </div>
+
+  <p id="status"></p>
+</div>
+
+<script>
+  const CONTRACT_ADDRESS = "0x2Fab352aB90EF845598D2c33F947A9097484a178";
+  const APECHAIN_ID = 33139;
+  const APECHAIN_RPC = "https://rpc.apechain.com";
+
+  const ABI = [
+    { "inputs":[{"internalType":"uint256","name":"amount","type":"uint256"}],"name":"publicMint","outputs":[],"stateMutability":"payable","type":"function" },
+    { "inputs":[],"name":"mintPrice","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function" },
+    { "inputs":[],"name":"totalSupply","outputs":[{"internalType":"uint256","name":"result","type":"uint256"}],"stateMutability":"view","type":"function" },
+    { "inputs":[],"name":"MAX_SUPPLY","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function" },
+    { "inputs":[{"internalType":"address","name":"owner","type":"address"}],"name":"balanceOf","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function" }
+  ];
+
+  let provider, signer, contract;
+  const mintSection = document.getElementById("mintSection");
+  const walletButtons = document.getElementById("walletButtons");
+  const walletAddress = document.getElementById("walletAddress");
+  const walletBalance = document.getElementById("walletBalance");
+  const status = document.getElementById("status");
+  const mintAmount = document.getElementById("mintAmount");
+  const totalMint = document.getElementById("totalMint");
+  const walletMint = document.getElementById("walletMint");
+  const progressBar = document.getElementById("progressBar");
+
+  async function checkNetwork() {
+    const network = await provider.getNetwork();
+    if (network.chainId !== APECHAIN_ID) {
+      status.textContent = "⚠️ Zəhmət olmasa ApeChain şəbəkəsinə keç.";
+      try {
+        await provider.send("wallet_switchEthereumChain", [{ chainId: "0x8163" }]);
+      } catch (switchError) {
+        if (switchError.code === 4902) {
+          await provider.send("wallet_addEthereumChain", [{
+            chainId: "0x8163",
+            chainName: "ApeChain Mainnet",
+            nativeCurrency: { name: "APE", symbol: "APE", decimals: 18 },
+            rpcUrls: [APECHAIN_RPC],
+            blockExplorerUrls: ["https://apescan.io"]
+          }]);
+        }
+      }
+      throw new Error("Wrong network");
+    }
+  }
+
+  async function connectMetaMask() {
+    if (!window.ethereum) return alert("Metamask tapılmadı. Zəhmət olmasa quraşdır.");
+    provider = new ethers.providers.Web3Provider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    signer = provider.getSigner();
+    await checkNetwork();
+    setupContract();
+  }
+
+  async function setupContract() {
+    contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+    const address = await signer.getAddress();
+    walletButtons.style.display = "none";
+    mintSection.style.display = "block";
+    walletAddress.textContent = address;
+    // status.textContent silindi
+    await updateWalletBalance();
+    await updateMintedInfo();
+  }
+
+  async function updateWalletBalance() {
+    try {
+      const balanceWei = await provider.getBalance(await signer.getAddress());
+      const balance = parseFloat(ethers.utils.formatEther(balanceWei)).toFixed(3);
+      walletBalance.textContent = balance + " APE";
+    } catch {
+      walletBalance.textContent = "0 APE";
+    }
+  }
+
+  async function updateMintedInfo() {
+    try {
+      const current = await contract.totalSupply();
+      const max = await contract.MAX_SUPPLY();
+      const currentNum = parseInt(current.toString());
+      const maxNum = parseInt(max.toString());
+
+      const userAddr = await signer.getAddress();
+      const userMinted = await contract.balanceOf(userAddr);
+      const userNum = parseInt(userMinted.toString());
+
+      totalMint.textContent = `Toplam mint: ${currentNum} / ${maxNum}`;
+      walletMint.textContent = `Cüzdan Mint: ${userNum}`;
+
+      const percent = (currentNum / maxNum) * 100;
+      progressBar.style.width = percent + "%";
+    } catch (err) {
+      console.error("Mint info xətası:", err);
+      totalMint.textContent = "Mint məlumatı alınmadı.";
+      walletMint.textContent = "";
+    }
+  }
+
+  async function mintNFT() {
+    try {
+      await checkNetwork();
+      const amount = parseInt(mintAmount.value);
+      if (isNaN(amount) || amount <= 0) return alert("Düzgün say daxil et!");
+
+      status.textContent = "Qiymət yüklənir...";
+      const price = await contract.mintPrice();
+      const totalPrice = price.mul(amount);
+
+      status.textContent = "Mint edilir...";
+      const tx = await contract.publicMint(amount, { value: totalPrice });
+      await tx.wait();
+
+      status.textContent = "✅ Mint tamamlandı!";
+      await updateMintedInfo();
+      await updateWalletBalance();
+    } catch (err) {
+      console.error(err);
+      status.textContent = "❌ Xəta: " + (err.data?.message || err.message);
+    }
+  }
+
+  function disconnectWallet() {
+    provider = null;
+    signer = null;
+    contract = null;
+    mintSection.style.display = "none";
+    walletButtons.style.display = "block";
+    status.textContent = "";
+  }
+
+  document.getElementById("connectMetaMask").onclick = connectMetaMask;
+  document.getElementById("mintButton").onclick = mintNFT;
+  document.getElementById("disconnectButton").onclick = disconnectWallet;
+</script>
+</body>
+</html>
